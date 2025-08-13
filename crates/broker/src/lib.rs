@@ -56,6 +56,7 @@ pub(crate) mod errors;
 pub(crate) mod flashblocks_utils;
 pub mod futures_retry;
 pub(crate) mod market_monitor;
+pub(crate) mod fb_market_monitor;
 pub(crate) mod mempool_monitor;
 pub(crate) mod offchain_market_monitor;
 pub(crate) mod order_monitor;
@@ -695,6 +696,29 @@ where
         let cancel_token = non_critical_cancel_token.clone();
         supervisor_tasks.spawn(async move {
             Supervisor::new(market_monitor, cloned_config, cancel_token)
+                .spawn()
+                .await
+                .context("Failed to start market monitor")?;
+            Ok(())
+        });
+
+        // flashblocks
+        let fb_market_monitor = Arc::new(fb_market_monitor::FbMarketMonitor::new(
+            loopback_blocks,
+            self.deployment().boundless_market_address,
+            self.provider.clone(),
+            self.db.clone(),
+            chain_monitor.clone(),
+            self.args.private_key.address(),
+            client.clone(),
+            new_order_tx.clone(),
+            order_state_tx.clone(),
+        ));
+
+        let cloned_config = config.clone();
+        let cancel_token = non_critical_cancel_token.clone();
+        supervisor_tasks.spawn(async move {
+            Supervisor::new(fb_market_monitor, cloned_config, cancel_token)
                 .spawn()
                 .await
                 .context("Failed to start market monitor")?;
