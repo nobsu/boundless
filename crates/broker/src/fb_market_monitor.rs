@@ -21,13 +21,13 @@ use alloy::consensus::{Transaction as AlloyTransaction, TxEnvelope};
 use alloy::eips::eip2718::Decodable2718;
 use alloy::{
     network::Ethereum,
-    primitives::{Address, Bloom, BloomInput, B256},
+    primitives::{Bloom, BloomInput},
     providers::Provider,
     rpc::types::Filter,
     sol,
     sol_types::SolEvent,
 };
-use alloy_primitives::U256;
+use alloy_primitives::{Address, BlockHash, LogData, TxHash, B256, U256};
 use anyhow::{Context, Result};
 use boundless_market::{
     contracts::{

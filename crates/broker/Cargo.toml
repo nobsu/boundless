@@ -51,6 +51,9 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
 url = { workspace = true }
 uuid = { workspace = true }
+alloy-primitives = { workspace = true }
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+brotli = "7.0"
 
 [dev-dependencies]
 alloy = { workspace = true, features = ["node-bindings"] }
@@ -69,9 +72,6 @@ serial_test = "3.2"
 temp-env = { version = "0.3", features = ["async_closure"] }
 tokio = { workspace = true, features = ["full"] }
 tracing-test = { workspace = true }
-alloy-primitives = { workspace = true }
-tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
-brotli = "7.0"
 
 [features]
 test-utils = ["dep:boundless-market-test-utils"]
