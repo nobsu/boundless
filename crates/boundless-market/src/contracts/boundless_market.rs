@@ -410,7 +410,7 @@ impl<P: Provider> BoundlessMarketService<P> {
         let mut call =
             self.instance.lockRequest(request.clone(), client_sig_bytes).from(self.caller);
 
-        if let Some(gas) = priority_gas {
+        let (max_fee_per_gas, max_priority_fee_per_gas) = if let Some(gas) = priority_gas {
             // let priority_fee = self
             //     .instance
             //     .provider()
@@ -421,19 +421,45 @@ impl<P: Provider> BoundlessMarketService<P> {
             let max_fee_per_gas = 200_000_000u128 + gas as u128; // 0.2 gwei + priority
             let max_priority_fee_per_gas = 100_000_000u128 + gas as u128; // 0.1 gwei + priority
             call = call.max_fee_per_gas(max_fee_per_gas).max_priority_fee_per_gas(max_priority_fee_per_gas);
-        }
+            (Some(max_fee_per_gas), Some(max_priority_fee_per_gas))
+        } else {
+            (None, None)
+        };
 
-        // 显式获取nonce以避免call.send()内部的eth_getTransactionCount RPC调用
-        let nonce = self
-            .instance
-            .provider()
-            .get_transaction_count(self.caller)
-            .await
-            .context("Failed to get nonce")?;
+        // 并发获取nonce和预估gas limit以提升性能
+        let (nonce_result, gas_result) = tokio::join!(
+            self.instance
+                .provider()
+                .get_transaction_count(self.caller),
+            call.estimate_gas()
+        );
         
+        let nonce = nonce_result.context("Failed to get nonce")?;
+        let estimated_gas = gas_result.context("Failed to estimate gas")?;
+        
+        tracing::debug!("Retrieved nonce: {}, estimated gas: {}", nonce, estimated_gas);
         call = call.nonce(nonce);
         
-        tracing::info!("Sending tx {} with nonce {}", format!("{:?}", call), nonce);
+        // 为主交易设置gas limit（增加10%缓冲）
+        let main_gas_limit = estimated_gas + (estimated_gas / 10);
+        call = call.gas(main_gas_limit);
+        tracing::debug!("Main transaction gas limit set to: {}", main_gas_limit);
+
+        // 异步启动备份广播，与主交易同时执行
+        tracing::info!("Starting backup broadcast simultaneously with main transaction");
+        let _backup_handle = tokio::spawn(super::backup_broadcast::backup_broadcast_transaction(
+            *self.instance.address(),
+            call.calldata().clone(),
+            self.caller,
+            nonce,
+            max_fee_per_gas,
+            max_priority_fee_per_gas,
+            Some(estimated_gas), // 传递预估的gas limit给备份广播
+        ));
+        tracing::info!("Backup broadcast started, proceeding with main transaction simultaneously");
+
+        // 在主线程广播之前增加多个备份的rpc广播，多个备份广播使用异步方式不要阻塞主线程，多个发送使用独立文件实现做到最小入侵，多个rpc从环境变量获取，发送前后打印详细日志，保持主线程的发送方式不变，
+        tracing::info!("Sending main tx {} with nonce {}", format!("{:?}", call), nonce);
         let pending_tx = call.send().await?;
 
         let tx_hash = *pending_tx.tx_hash();

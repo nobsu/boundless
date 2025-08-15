@@ -722,6 +722,9 @@ impl Predicate {
 /// The Boundless market module.
 pub mod boundless_market;
 #[cfg(not(target_os = "zkvm"))]
+/// The backup broadcast module.
+pub mod backup_broadcast;
+#[cfg(not(target_os = "zkvm"))]
 /// The Hit Points module.
 pub mod hit_points;
 
