@@ -25,7 +25,3 @@ WHERE json_extract(data, '$.status') IN ('PendingAgg', 'Aggregating', 'SkipAggre
 
 -- 更新时间索引 - 用于时间相关查询
 CREATE INDEX IF NOT EXISTS idx_orders_updated_at ON orders(json_extract(data, '$.updated_at'));
-
--- 主键覆盖索引 - 优化ID查找
-CREATE INDEX IF NOT EXISTS idx_orders_id_covering ON orders(id) 
-INCLUDE (data);
