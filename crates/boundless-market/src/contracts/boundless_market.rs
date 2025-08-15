@@ -411,23 +411,29 @@ impl<P: Provider> BoundlessMarketService<P> {
             self.instance.lockRequest(request.clone(), client_sig_bytes).from(self.caller);
 
         if let Some(gas) = priority_gas {
-            let priority_fee = self
-                .instance
-                .provider()
-                .estimate_eip1559_fees()
-                .await
-                .context("Failed to get priority gas fee")?;
+            // let priority_fee = self
+            //     .instance
+            //     .provider()
+            //     .estimate_eip1559_fees()
+            //     .await
+            //     .context("Failed to get priority gas fee")?;
 
-            tracing::info!("EIP1559 fees: {:x?}", priority_fee);
-
-            let max_fee_per_gas = 1500000000; //1.5gwei
-            let max_priority_fee_per_gas = 1000000000; // 1gwei
-            call = call
-                .max_fee_per_gas(priority_fee.max_fee_per_gas + gas as u128)
-                .max_priority_fee_per_gas(priority_fee.max_priority_fee_per_gas + gas as u128);
+            let max_fee_per_gas = 1_500_000_000u128 + gas as u128; // 1.5 gwei + priority
+            let max_priority_fee_per_gas = 1_000_000_000u128 + gas as u128; // 1 gwei + priority
+            call = call.max_fee_per_gas(max_fee_per_gas).max_priority_fee_per_gas(max_priority_fee_per_gas);
         }
 
-        tracing::info!("Sending tx {}", format!("{:?}", call));
+        // 显式获取nonce以避免call.send()内部的eth_getTransactionCount RPC调用
+        let nonce = self
+            .instance
+            .provider()
+            .get_transaction_count(self.caller)
+            .await
+            .context("Failed to get nonce")?;
+        
+        call = call.nonce(nonce);
+        
+        tracing::info!("Sending tx {} with nonce {}", format!("{:?}", call), nonce);
         let pending_tx = call.send().await?;
 
         let tx_hash = *pending_tx.tx_hash();
