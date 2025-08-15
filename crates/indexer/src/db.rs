@@ -177,11 +177,25 @@ impl AnyDb {
     /// For SQLite use a `sqlite:file_path` URL; for Postgres `postgres://`.
     pub async fn new(conn_str: &str) -> Result<Self, DbError> {
         install_default_drivers();
-        let opts = AnyConnectOptions::from_str(conn_str)?;
+        let mut opts = AnyConnectOptions::from_str(conn_str)?;
+        
+        // 对SQLite应用性能优化
+        if let sqlx::any::AnyConnectOptions::Sqlite(ref mut sqlite_opts) = opts {
+            *sqlite_opts = sqlite_opts.clone()
+                .busy_timeout(std::time::Duration::from_millis(100))
+                .pragma("synchronous", "NORMAL")
+                .pragma("cache_size", "-75000")        // 75MB缓存
+                .pragma("temp_store", "MEMORY")
+                .pragma("mmap_size", "201326592")      // 192MB内存映射
+                .pragma("wal_autocheckpoint", "1000")
+                .pragma("optimize", "0x10002");
+        }
 
         let pool = AnyPoolOptions::new()
-            // you can tweak these per‐DB by inspecting opts.kind()
-            .max_connections(5)
+            // 增加连接数以支持并发indexing操作
+            .max_connections(8)
+            .min_connections(2)
+            .idle_timeout(std::time::Duration::from_secs(300))
             .connect_with(opts)
             .await?;
 

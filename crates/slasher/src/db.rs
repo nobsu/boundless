@@ -67,7 +67,14 @@ impl SqliteDb {
         let opts = SqliteConnectOptions::from_str(conn_str)?
             .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
             .create_if_missing(true)
-            .busy_timeout(std::time::Duration::from_secs(5));
+            .busy_timeout(std::time::Duration::from_millis(100))
+            // 性能优化PRAGMA设置
+            .pragma("synchronous", "NORMAL")           // 平衡安全性和性能
+            .pragma("cache_size", "-50000")            // 50MB缓存
+            .pragma("temp_store", "MEMORY")            // 临时表存储在内存
+            .pragma("mmap_size", "134217728")          // 128MB内存映射
+            .pragma("wal_autocheckpoint", "1000")      // WAL自动检查点
+            .pragma("optimize", "0x10002");            // 启用优化器
 
         let pool = SqlitePoolOptions::new()
             // set timeouts to None for sqlite in-memory:
@@ -75,10 +82,8 @@ impl SqliteDb {
             .max_lifetime(None)
             .idle_timeout(None)
             .min_connections(1)
-            // Limit the DB to a single connection to prevent database-locked
-            // this does effectively make the DB single threaded but it should be
-            // a non-issue with the low DB contention
-            .max_connections(1);
+            // Slasher使用较少连接数，因为操作相对简单
+            .max_connections(2);
 
         let pool = pool.connect_with(opts).await?;
 
