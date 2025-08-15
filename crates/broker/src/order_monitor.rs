@@ -252,6 +252,10 @@ where
             let conf = self.config.lock_all().context("Failed to lock config")?;
             conf.market.lockin_priority_gas
         };
+        
+        // 使用共享配置的 priority_gas 重写配置值
+        let effective_priority_gas = crate::shared_config::get_global_priority_gas()
+            .or(conf_priority_gas);
 
         tracing::info!(
             "Locking request: 0x{:x} for stake: {}",
@@ -260,7 +264,7 @@ where
         );
         let lock_block = self
             .market
-            .lock_request(&order.request, order.client_sig.clone(), conf_priority_gas)
+            .lock_request(&order.request, order.client_sig.clone(), effective_priority_gas)
             .await
             .map_err(|e| -> OrderMonitorErr {
                 match e {

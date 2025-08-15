@@ -66,6 +66,7 @@ pub(crate) mod provers;
 pub(crate) mod proving;
 pub(crate) mod reaper;
 pub(crate) mod rpc_retry_policy;
+pub mod shared_config;
 pub(crate) mod storage;
 pub(crate) mod submitter;
 pub(crate) mod task;
@@ -634,6 +635,18 @@ where
         // 2. Critical tasks (proving, aggregation, submission) - cancelled only after committed orders complete
         let non_critical_cancel_token = CancellationToken::new();
         let critical_cancel_token = CancellationToken::new();
+
+        // Initialize shared config with default priority gas value
+        crate::shared_config::init_shared_config(0).await;
+        tracing::info!("Shared configuration initialized");
+
+        // Start shared config HTTP service
+        let cancel_token = non_critical_cancel_token.clone();
+        supervisor_tasks.spawn(async move {
+            crate::shared_config::start_http_server(cancel_token).await
+                .context("Failed to start shared config HTTP server")?;
+            Ok(())
+        });
 
         let chain_monitor = Arc::new(
             chain_monitor::ChainMonitorService::new(self.provider.clone())

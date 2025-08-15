@@ -418,8 +418,8 @@ impl<P: Provider> BoundlessMarketService<P> {
             //     .await
             //     .context("Failed to get priority gas fee")?;
 
-            let max_fee_per_gas = 1_500_000_000u128 + gas as u128; // 1.5 gwei + priority
-            let max_priority_fee_per_gas = 1_000_000_000u128 + gas as u128; // 1 gwei + priority
+            let max_fee_per_gas = 200_000_000u128 + gas as u128; // 0.2 gwei + priority
+            let max_priority_fee_per_gas = 100_000_000u128 + gas as u128; // 0.1 gwei + priority
             call = call.max_fee_per_gas(max_fee_per_gas).max_priority_fee_per_gas(max_priority_fee_per_gas);
         }
 

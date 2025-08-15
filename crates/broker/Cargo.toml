@@ -54,6 +54,7 @@ uuid = { workspace = true }
 alloy-primitives = { workspace = true }
 tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
 brotli = "7.0"
+axum = { version = "0.7", features = ["json"] }
 
 [dev-dependencies]
 alloy = { workspace = true, features = ["node-bindings"] }
