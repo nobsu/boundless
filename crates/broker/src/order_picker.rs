@@ -434,7 +434,7 @@ where
             return Ok(Skip);
         }
         */
-        let order_gas_cost = U256::from(100_000_000 * 250_000);
+        let order_gas_cost = U256::from(100_000_000u64) * U256::from(250_000u64);
         self.evaluate_order(order, &proof_res, order_gas_cost, lock_expired).await
     }
 
