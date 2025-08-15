@@ -40,11 +40,15 @@ async fn main() -> Result<()> {
             .with_span_events(FmtSpan::CLOSE)
             .with_ansi(false)
             .json()
+            .with_file(true)
+            .with_line_number(true)
             .init();
     } else {
         tracing_subscriber::fmt()
             .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
             .with_span_events(FmtSpan::CLOSE)
+            .with_file(true)
+            .with_line_number(true)
             .init();
     }
 
