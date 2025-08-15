@@ -397,7 +397,7 @@ impl<P: Provider> BoundlessMarketService<P> {
         client_sig: impl Into<Bytes>,
         priority_gas: Option<u64>,
     ) -> Result<u64, MarketError> {
-        tracing::trace!("Calling requestIsLocked({:x})", request.id);
+        tracing::info!("Calling requestIsLocked({:x})", request.id);
         let is_locked_in: bool =
             self.instance.requestIsLocked(request.id).call().await.context("call failed")?;
         if is_locked_in {
@@ -405,7 +405,7 @@ impl<P: Provider> BoundlessMarketService<P> {
         }
 
         let client_sig_bytes = client_sig.into();
-        tracing::trace!("Calling lockRequest({:x?}, {:x?})", request, client_sig_bytes);
+        tracing::info!("Calling lockRequest({:x?}, {:x?})", request, client_sig_bytes);
 
         let mut call =
             self.instance.lockRequest(request.clone(), client_sig_bytes).from(self.caller);
@@ -418,16 +418,20 @@ impl<P: Provider> BoundlessMarketService<P> {
                 .await
                 .context("Failed to get priority gas fee")?;
 
+            tracing::info!("EIP1559 fees: {:x?}", priority_fee);
+
+            let max_fee_per_gas = 1500000000; //1.5gwei
+            let max_priority_fee_per_gas = 1000000000; // 1gwei
             call = call
                 .max_fee_per_gas(priority_fee.max_fee_per_gas + gas as u128)
                 .max_priority_fee_per_gas(priority_fee.max_priority_fee_per_gas + gas as u128);
         }
 
-        tracing::trace!("Sending tx {}", format!("{:?}", call));
+        tracing::info!("Sending tx {}", format!("{:?}", call));
         let pending_tx = call.send().await?;
 
         let tx_hash = *pending_tx.tx_hash();
-        tracing::trace!("Broadcasting lock request tx {}", tx_hash);
+        tracing::info!("Broadcasting lock request tx {}", tx_hash);
 
         let receipt = self.get_receipt_with_retry(pending_tx).await?;
 

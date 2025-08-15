@@ -42,6 +42,7 @@ use boundless_market::selector::SupportedSelectors;
 use moka::{future::Cache, Expiry};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use alloy::sol_types::private::u256;
 use thiserror::Error;
 use tokio::sync::{mpsc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -677,12 +678,13 @@ where
         // Get current gas price and available balance
         let gas_price =
             self.chain_monitor.current_gas_price().await.context("Failed to get gas price")?;
-        let available_balance_wei = self
-            .provider
-            .get_balance_flashblocks(self.provider.default_signer_address(), &self.config)
-            .await
-            .map_err(|err| OrderMonitorErr::RpcErr(err.into()))?;
-
+        // let available_balance_wei = self
+        //     .provider
+        //     .get_balance_flashblocks(self.provider.default_signer_address(), &self.config)
+        //     .await
+        //     .map_err(|err| OrderMonitorErr::RpcErr(err.into()))?;
+        // 默认有0.1 eth，不从链上去查
+        let available_balance_wei = U256::from(u256(100000000000000000));
         // Calculate gas units required for committed orders
         let committed_orders = self.db.get_committed_orders().await?;
         let committed_gas_units =

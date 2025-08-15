@@ -172,7 +172,7 @@ where
         let order_id = order.id();
         let f = || async {
             let pricing_result = tokio::select! {
-                result = self.price_order(&mut order) => result,
+                result = self.price_order_fast(&mut order) => result,
                 _ = cancel_token.cancelled() => {
                     tracing::debug!("Order pricing cancelled during pricing for order {order_id}");
                     return Ok(false);
@@ -244,6 +244,198 @@ where
                 false
             }
         }
+    }
+
+    async fn price_order_fast(
+        &self,
+        order: &mut OrderRequest,
+    ) -> Result<OrderPricingOutcome, OrderPickerErr> {
+        let order_id = order.id();
+        tracing::debug!("Pricing order {order_id}");
+
+        // Short circuit if the order has been locked.
+        if order.fulfillment_type == FulfillmentType::LockAndFulfill
+            && self
+            .db
+            .is_request_locked(U256::from(order.request.id))
+            .await
+            .context("Failed to check if request is locked before pricing")?
+        {
+            tracing::debug!("Order {order_id} is already locked, skipping");
+            return Ok(Skip);
+        }
+
+        let (min_deadline, allowed_addresses_opt, denied_addresses_opt) = {
+            let config = self.config.lock_all().context("Failed to read config")?;
+            (
+                config.market.min_deadline,
+                config.market.allow_client_addresses.clone(),
+                config.market.deny_requestor_addresses.clone(),
+            )
+        };
+
+        // Initial sanity checks:
+        if let Some(allow_addresses) = allowed_addresses_opt {
+            let client_addr = order.request.client_address();
+            if !allow_addresses.contains(&client_addr) {
+                tracing::info!("Removing order {order_id} from {client_addr} because it is not in allowed addrs");
+                return Ok(Skip);
+            }
+        }
+
+        if let Some(deny_addresses) = denied_addresses_opt {
+            let client_addr = order.request.client_address();
+            if deny_addresses.contains(&client_addr) {
+                tracing::info!(
+                    "Removing order {order_id} from {client_addr} because it is in denied addrs"
+                );
+                return Ok(Skip);
+            }
+        }
+
+        if !self.supported_selectors.is_supported(order.request.requirements.selector) {
+            tracing::info!(
+                "Removing order {order_id} because it has an unsupported selector requirement"
+            );
+
+            return Ok(Skip);
+        };
+
+        // Lock expiration is the timestamp before which the order must be filled in order to avoid slashing
+        let lock_expiration =
+            order.request.offer.biddingStart + order.request.offer.lockTimeout as u64;
+        // order expiration is the timestamp after which the order can no longer be filled by anyone.
+        let order_expiration =
+            order.request.offer.biddingStart + order.request.offer.timeout as u64;
+
+        let now = now_timestamp();
+
+        // If order_expiration > lock_expiration the period in-between is when order can be filled
+        // by anyone without staking to partially claim the slashed stake
+        let lock_expired = order.fulfillment_type == FulfillmentType::FulfillAfterLockExpire;
+
+        let (expiration, lockin_stake) = if lock_expired {
+            (order_expiration, U256::ZERO)
+        } else {
+            (lock_expiration, U256::from(order.request.offer.lockStake))
+        };
+
+        if expiration <= now {
+            tracing::info!("Removing order {order_id} because it has expired");
+            return Ok(Skip);
+        };
+
+        // Does the order expire within the min deadline
+        let seconds_left = expiration.saturating_sub(now);
+        if seconds_left <= min_deadline {
+            tracing::info!("Removing order {order_id} because it expires within min_deadline: {seconds_left}, min_deadline: {min_deadline}");
+            return Ok(Skip);
+        }
+
+        // Check if the stake is sane and if we can afford it
+        // For lock expired orders, we don't check the max stake because we can't lock those orders.
+        let max_stake = {
+            let config = self.config.lock_all().context("Failed to read config")?;
+            parse_ether(&config.market.max_stake).context("Failed to parse max_stake")?
+        };
+
+        if !lock_expired && lockin_stake > max_stake {
+            tracing::info!("Removing high stake order {order_id}, lock stake: {lockin_stake}, max stake: {max_stake}");
+            return Ok(Skip);
+        }
+
+        // Check that we have both enough staking tokens to stake, and enough gas tokens to lock and fulfil
+        // NOTE: We use the current gas price and a rough heuristic on gas costs. Its possible that
+        // gas prices may go up (or down) by the time its time to fulfill. This does not aim to be
+        // a tight estimate, although improving this estimate will allow for a more profit.
+        // let gas_price =
+        //     self.chain_monitor.current_gas_price().await.context("Failed to get gas price")?;
+        // let order_gas = if lock_expired {
+        //     // No need to include lock gas if its a lock expired order
+        //     U256::from(
+        //         utils::estimate_gas_to_fulfill(
+        //             &self.config,
+        //             &self.supported_selectors,
+        //             &order.request,
+        //         )
+        //             .await?,
+        //     )
+        // } else {
+        //     U256::from(
+        //         utils::estimate_gas_to_lock(&self.config, order).await?
+        //             + utils::estimate_gas_to_fulfill(
+        //             &self.config,
+        //             &self.supported_selectors,
+        //             &order.request,
+        //         )
+        //             .await?,
+        //     )
+        // };
+        // let order_gas_cost = U256::from(gas_price) * order_gas;
+        // let available_gas = self.available_gas_balance().await?;
+        // let available_stake = self.available_stake_balance().await?;
+        // tracing::debug!(
+        //     "Estimated {order_gas} gas to {} order {order_id}; {} ether @ {} gwei",
+        //     if lock_expired { "fulfill" } else { "lock and fulfill" },
+        //     format_ether(order_gas_cost),
+        //     format_units(gas_price, "gwei").unwrap()
+        // );
+
+        // 跳过gas成本检查，因为我们现在跳过preflight并直接锁定
+        // tracing::debug!(
+        //     "Skipping gas cost check for order {order_id} - gas cost: {}, max price: {}",
+        //     format_ether(order_gas_cost),
+        //     format_ether(order.request.offer.maxPrice)
+        // );
+        //
+        // if order_gas_cost > available_gas {
+        //     tracing::warn!("Estimated there will be insufficient gas for order {order_id} after locking and fulfilling pending orders; available_gas {} ether", format_ether(available_gas));
+        //     return Ok(Skip);
+        // }
+        //
+        // if !lock_expired && lockin_stake > available_stake {
+        //     tracing::warn!(
+        //         "Insufficient available stake to lock order {order_id}. Requires {lockin_stake}, has {available_stake}"
+        //     );
+        //     return Ok(Skip);
+        // }
+
+        let (_max_mcycle_limit, _peak_prove_khz) = {
+            let config = self.config.lock_all().context("Failed to read config")?;
+            (config.market.max_mcycle_limit, config.market.peak_prove_khz)
+        };
+
+        // ===== 完全跳过preflight执行 =====
+        tracing::info!("SKIPPING PREFLIGHT for order {order_id} - proceeding directly to lock");
+
+        // 使用估算的周期数，避免preflight执行
+        let estimated_cycles = 1_000_000; // 1 mcycle估算
+
+        // 创建假的proof_res，跳过preflight
+        let proof_res = ProofResult {
+            id: format!("skipped_preflight_{}", order_id),
+            stats: crate::provers::ExecutorResp {
+                segments: 1,
+                user_cycles: estimated_cycles,
+                total_cycles: estimated_cycles,
+                assumption_count: 0,
+            },
+            elapsed_time: 0.0,
+        };
+
+        // 跳过journal大小检查
+        tracing::debug!("Skipping journal size check for order {order_id}");
+
+        // 跳过predicate验证（可选，建议保留）
+        // 如果需要跳过predicate验证，可以注释掉下面的代码
+        /*
+        if !order.request.requirements.predicate.eval(journal.clone()) {
+            tracing::info!("Order {order_id} predicate check failed, skipping");
+            return Ok(Skip);
+        }
+        */
+        let order_gas_cost = U256::from(100_000_000 * 250_000);
+        self.evaluate_order(order, &proof_res, order_gas_cost, lock_expired).await
     }
 
     async fn price_order(

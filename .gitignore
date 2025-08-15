@@ -59,4 +59,5 @@ sccache-v0.*
 # Ignore generated docs
 /docs
 drafts
+adrafts
 broker.toml
