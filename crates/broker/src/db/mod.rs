@@ -212,7 +212,7 @@ impl SqliteDb {
         let opts = SqliteConnectOptions::from_str(conn_str)?
             .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
             .create_if_missing(true)
-            .busy_timeout(std::time::Duration::from_millis(100))
+            .busy_timeout(std::time::Duration::from_secs(5))
             // 性能优化PRAGMA设置
             .pragma("synchronous", "NORMAL")           // 平衡安全性和性能
             .pragma("cache_size", "-100000")           // 100MB缓存

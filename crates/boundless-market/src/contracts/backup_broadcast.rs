@@ -202,7 +202,7 @@ pub async fn backup_broadcast_transaction(
                         );
                     }
                     Ok(Err(e)) => {
-                        tracing::warn!(
+                        tracing::error!(
                             "Backup broadcast #{} FAILED to RPC: {} (nonce: {}): {}",
                             index + 1,
                             rpc_url,
@@ -246,7 +246,10 @@ async fn broadcast_to_single_rpc(
     let provider = ProviderBuilder::new()
         .connect(&rpc_url)
         .await
-        .with_context(|| format!("Failed to connect to backup RPC: {}", rpc_url))?;
+        .map_err(|e| {
+            tracing::error!("Failed to connect to backup RPC: {} (nonce: {}) - {}", rpc_url, nonce, e);
+            e
+        })?;
 
     tracing::debug!("Connected to backup RPC: {} (nonce: {})", rpc_url, nonce);
 
@@ -254,7 +257,10 @@ async fn broadcast_to_single_rpc(
     let pending_tx = provider
         .send_transaction(tx_request)
         .await
-        .with_context(|| format!("Failed to send transaction to backup RPC: {}", rpc_url))?;
+        .map_err(|e| {
+            tracing::error!("Failed to send transaction to backup RPC: {} (nonce: {}) - error:{}", rpc_url, nonce, e);
+            e
+        })?;
 
     let tx_hash = format!("{:?}", pending_tx.tx_hash());
     
